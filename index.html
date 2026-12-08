@@ -116,6 +116,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
 .set-btn:hover{background:var(--surface-2)}
 .set-btn svg{width:20px;height:20px;color:var(--accent);flex:none}
 .set-btn small{display:block;color:var(--muted);font-size:.8rem}
+.vh{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;margin:-1px!important;border:0!important;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #btn-sync{position:relative}
 #btn-sync::after{content:"";position:absolute;top:7px;inset-inline-end:7px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
 #btn-sync.st-ok::after{background:#16a34a}
@@ -154,12 +155,13 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     <div class="logo" data-icon="lock"></div>
     <h1>خزنتي</h1>
     <p class="muted">أنشئ كلمة مرور رئيسية. هي المفتاح الوحيد لفتح الخزنة، ولا يمكن استرجاعها إذا نسيتها.</p>
-    <form id="setup-form" autocomplete="off" novalidate>
+    <form id="setup-form" action="#" method="post" novalidate>
+      <input type="text" class="vh" name="username" autocomplete="username" value="khazna" readonly tabindex="-1" aria-hidden="true">
       <label>كلمة المرور الرئيسية
-        <input type="password" id="setup-pw" dir="ltr" autocomplete="new-password">
+        <input type="password" id="setup-pw" name="password" dir="ltr" autocomplete="new-password">
       </label>
       <label>تأكيد كلمة المرور
-        <input type="password" id="setup-pw2" dir="ltr" autocomplete="new-password">
+        <input type="password" id="setup-pw2" name="password-confirm" dir="ltr" autocomplete="new-password">
       </label>
       <p class="note">10 أحرف على الأقل. الأفضل جملة من أربع كلمات أو أكثر تحفظها جيدًا.</p>
       <p class="msg" id="setup-msg"></p>
@@ -175,9 +177,10 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     <div class="logo" data-icon="lock"></div>
     <h1>خزنتي</h1>
     <p class="muted">الخزنة مقفلة</p>
-    <form id="unlock-form" autocomplete="off" novalidate>
+    <form id="unlock-form" action="#" method="post" novalidate>
+      <input type="text" class="vh" name="username" autocomplete="username" value="khazna" readonly tabindex="-1" aria-hidden="true">
       <label>كلمة المرور الرئيسية
-        <input type="password" id="unlock-pw" dir="ltr" autocomplete="current-password">
+        <input type="password" id="unlock-pw" name="password" dir="ltr" autocomplete="current-password">
       </label>
       <p class="msg" id="unlock-msg"></p>
       <button class="btn primary block" type="submit" id="unlock-btn">فتح</button>
