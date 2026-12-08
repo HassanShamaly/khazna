@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://sohba-52557-default-rtdb.firebaseio.com; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0f766e">
 <link rel="manifest" href="manifest.webmanifest">
@@ -116,6 +116,18 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
 .set-btn:hover{background:var(--surface-2)}
 .set-btn svg{width:20px;height:20px;color:var(--accent);flex:none}
 .set-btn small{display:block;color:var(--muted);font-size:.8rem}
+#btn-sync{position:relative}
+#btn-sync::after{content:"";position:absolute;top:7px;inset-inline-end:7px;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+#btn-sync.st-ok::after{background:#16a34a}
+#btn-sync.st-busy::after{background:#eab308}
+#btn-sync.st-err::after,#btn-sync.st-needpw::after{background:var(--danger)}
+.sync-box{border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:8px}
+.sync-box p{margin:0 0 10px;font-size:.88rem}
+.sync-box .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.sync-box .row .btn{flex:1;min-width:120px}
+.sync-box input{width:100%}
+.sync-code{font-family:ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:isolate;background:var(--surface-2);border-radius:6px;padding:2px 8px;white-space:nowrap;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.sync-err{color:var(--danger)}
 .toast{position:fixed;bottom:88px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);
   padding:10px 16px;border-radius:10px;font-size:.9rem;opacity:0;pointer-events:none;transition:.2s;z-index:50;max-width:calc(100vw - 32px);text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -180,6 +192,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     <header class="topbar">
       <div class="toprow">
         <div class="brand"><div class="logo" data-icon="lock"></div><span>خزنتي</span><span class="count" id="count"></span></div>
+        <button class="icon-btn" type="button" id="btn-sync" title="مزامنة الآن" aria-label="مزامنة" data-icon="cloud" hidden></button>
         <button class="icon-btn" type="button" id="btn-settings" title="الإعدادات والنسخ الاحتياطي" aria-label="الإعدادات" data-icon="gear"></button>
         <button class="icon-btn" type="button" id="btn-lock" title="قفل الخزنة" aria-label="قفل" data-icon="lock"></button>
       </div>
@@ -189,6 +202,10 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
       </div>
       <p class="kbd-hint">اختصارات: / للبحث · Enter ينسخ كلمة مرور أول نتيجة · Esc يمسح البحث</p>
     </header>
+    <div class="banner" id="sync-banner" hidden>
+      <span id="sync-banner-text"></span>
+      <button class="btn" type="button" data-action="sync-pw">إدخال كلمة المرور</button>
+    </div>
     <div class="banner" id="backup-banner" hidden>
       <span id="backup-banner-text"></span>
       <button class="btn" type="button" data-action="export">نسخة احتياطية الآن</button>
@@ -255,7 +272,11 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     <button class="icon-btn" type="button" data-close aria-label="إغلاق" data-icon="x"></button></div>
   <div class="dlg-body">
     <div class="set-group">
-      <h3>النسخ الاحتياطي والنقل بين الأجهزة</h3>
+      <h3>المزامنة بين الأجهزة</h3>
+      <div class="sync-box" id="sync-box"></div>
+    </div>
+    <div class="set-group">
+      <h3>النسخ الاحتياطي</h3>
       <button class="set-btn" type="button" data-action="export"><span data-icon="download"></span>
         <span>تنزيل نسخة احتياطية مشفرة<small id="last-backup"></small></span></button>
       <button class="set-btn" type="button" data-action="restore"><span data-icon="upload"></span>
@@ -271,7 +292,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
       <button class="set-btn" type="button" data-action="change-pw"><span data-icon="key"></span>
         <span>تغيير كلمة المرور الرئيسية<small>القفل التلقائي: بعد 5 دقائق بلا نشاط، أو دقيقة من مغادرة الصفحة</small></span></button>
     </div>
-    <p class="note">البيانات محفوظة مشفرة (AES-256-GCM) في هذا المتصفح فقط، والصفحة ممنوعة من الاتصال بالإنترنت. مسح بيانات المتصفح يمسح الخزنة، فاحتفظ بنسخة احتياطية حديثة دائمًا.</p>
+    <p class="note">البيانات مشفرة (AES-256-GCM) على هذا الجهاز. الصفحة لا تتصل إلا بقاعدة المزامنة، ولا يُرفع إليها إلا نص مشفر لا يُفتح إلا بكلمة المرور الرئيسية. احتفظ بنسخة احتياطية حديثة دائمًا.</p>
   </div>
 </dialog>
 
@@ -314,7 +335,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   const AAD = new TextEncoder().encode('khazna-v1');
   const enc = new TextEncoder(), dec = new TextDecoder();
 
-  const state = { key: null, salt: null, iter: ITER, items: [], visible: [], editingId: null, lockTimer: null };
+  const state = { key: null, salt: null, iter: ITER, items: [], tombs: {}, visible: [], editingId: null, lockTimer: null, session: 0 };
   const $ = (s) => document.querySelector(s);
 
   // ===== الأيقونات =====
@@ -332,7 +353,8 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
     download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
     upload: '<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>',
-    import: '<path d="M4 4h16v6M4 4v16h16v-6M10 14l4-4M10 10h4v4"/>'
+    import: '<path d="M4 4h16v6M4 4v16h16v-6M10 14l4-4M10 10h4v4"/>',
+    cloud: '<path d="M17.5 19H7a5 5 0 1 1 .9-9.9A6 6 0 0 1 19.4 11 4 4 0 0 1 17.5 19z"/>'
   };
   function icon(name) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -368,21 +390,34 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base,
       { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   }
-  async function encryptVault(key, salt, iter, items) {
+  async function encryptVault(key, salt, iter, items, tombs) {
     const iv = randBytes(12);
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, enc.encode(JSON.stringify({ items })));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, enc.encode(JSON.stringify({ items, tombs: tombs || {} })));
     return { app: 'khazna', v: 1, kdf: 'PBKDF2-SHA256', iter, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
   }
-  async function decryptVault(blob, pw) {
+  function blobIter(blob) {
     if (!blob || blob.app !== 'khazna' || blob.v !== 1) throw new Error('format');
     const iter = Number(blob.iter);
     if (!Number.isInteger(iter) || iter < 100000 || iter > 5000000) throw new Error('format');
-    const salt = unb64(blob.salt);
-    const key = await deriveKey(pw, salt, iter);
+    return iter;
+  }
+  async function decryptWithKey(blob, key) {
+    blobIter(blob);
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(blob.iv), additionalData: AAD }, key, unb64(blob.ct));
     const data = JSON.parse(dec.decode(pt));
     const items = (Array.isArray(data.items) ? data.items : []).map(cleanItem);
-    return { key, salt, iter, items };
+    const tombs = {};
+    if (data.tombs && typeof data.tombs === 'object') {
+      for (const [id, t] of Object.entries(data.tombs)) { const n = Number(t); if (id.length <= 64 && Number.isFinite(n) && n > 0) tombs[id] = n; }
+    }
+    return { items, tombs };
+  }
+  async function decryptVault(blob, pw) {
+    const iter = blobIter(blob);
+    const salt = unb64(blob.salt);
+    const key = await deriveKey(pw, salt, iter);
+    const v = await decryptWithKey(blob, key);
+    return { key, salt, iter, items: v.items, tombs: v.tombs };
   }
   function cleanItem(it) {
     return {
@@ -397,10 +432,11 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   let lastWritten = null;
   function readMeta() { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch (e) { return {}; } }
   function writeMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (e) { } }
-  async function save() {
-    const blob = await encryptVault(state.key, state.salt, state.iter, state.items);
+  async function saveLocal() {
+    const blob = await encryptVault(state.key, state.salt, state.iter, state.items, state.tombs);
     writeBlob(blob);
   }
+  async function save() { await saveLocal(); scheduleSync(); }
   function requestPersist() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { } }
 
   // ===== الشاشات =====
@@ -431,8 +467,8 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     const btn = $('#setup-btn'); setBusy(btn, true, 'جارٍ الإنشاء...');
     try {
       state.salt = randBytes(16); state.iter = ITER;
-      state.key = await deriveKey(pw, state.salt, ITER); state.items = [];
-      await save(); requestPersist(); enterMain();
+      state.key = await deriveKey(pw, state.salt, ITER); state.items = []; state.tombs = {};
+      await saveLocal(); requestPersist(); enterMain();
     } catch (err) { msg.textContent = 'تعذر إنشاء الخزنة: ' + err.message; }
     finally { setBusy(btn, false); }
   });
@@ -450,13 +486,17 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   function enterMain() {
     $('#setup-pw').value = ''; $('#setup-pw2').value = ''; $('#unlock-pw').value = '';
     lastWritten = localStorage.getItem(STORE_KEY);
+    state.session++;
     show('main'); $('#search').value = ''; render(); updateBanner(); bump();
     if (matchMedia('(pointer:fine)').matches) $('#search').focus();
+    syncStart();
   }
 
   function lock(reason) {
     if (!state.key) return;
-    state.key = null; state.salt = null; state.items = []; state.visible = []; state.editingId = null;
+    state.session++;
+    syncStop();
+    state.key = null; state.salt = null; state.items = []; state.tombs = {}; state.visible = []; state.editingId = null;
     clearTimeout(state.lockTimer);
     closeDialogs();
     $('#list').replaceChildren(); $('#search').value = '';
@@ -632,7 +672,8 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     const it = state.items.find((x) => x.id === state.editingId); if (!it) return;
     if (!confirm('حذف «' + it.name + '»؟ لا يمكن التراجع إلا من نسخة احتياطية.')) return;
     const before = state.items; state.items = state.items.filter((x) => x.id !== it.id);
-    try { await save(); } catch (err) { state.items = before; toast('تعذر الحذف'); return; }
+    state.tombs[it.id] = Math.max(Date.now(), (it.updated || 0) + 1);
+    try { await save(); } catch (err) { state.items = before; delete state.tombs[it.id]; toast('تعذر الحذف'); return; }
     $('#editor').close(); render(); toast('تم الحذف');
   });
 
@@ -642,6 +683,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   $('#btn-settings').addEventListener('click', () => {
     const m = readMeta();
     $('#last-backup').textContent = m.lastBackup ? 'آخر نسخة: ' + fmtDate(m.lastBackup) : 'لم تُؤخذ أي نسخة بعد';
+    renderSyncBox();
     $('#settings').showModal();
   });
 
@@ -756,6 +798,220 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     alert(msg);
   }
 
+  // ===== المزامنة بين الأجهزة (Firebase — يُرفع ملف الخزنة المشفر فقط) =====
+  const FB_URL = 'https://sohba-52557-default-rtdb.firebaseio.com';
+  const FB_PATH = 'kz';
+  const SYNC_EVERY_MS = 60 * 1000;
+  const TOMB_TTL = 180 * 86400000;
+  const sync = { busy: false, again: false, timer: null, poll: null, last: 0, status: 'off', msg: '', pendingRemote: null, oldKey: null, oldSalt: null, showCode: false };
+
+  function syncCode() { return readMeta().syncCode || ''; }
+  function genCode() {
+    const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = '';
+    for (let i = 0; i < 20; i++) s += a[randInt(a.length)];
+    return s.replace(/(.{5})(?=.)/g, '$1-');
+  }
+  function maskCode(c) { return c.slice(0, 5) + '-•••••-•••••-' + c.slice(-5); }
+  async function fbReq(code, method = 'GET', body) {
+    const r = await fetch(FB_URL + '/' + FB_PATH + '/' + encodeURIComponent(code) + '.json', {
+      method, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  // دمج نسختين: لكل حساب الأحدث يكسب، والحذف يُسجّل كعلامة بتاريخه
+  function mergeVaults(a, b) {
+    const now = Date.now(), ai = new Map(a.items.map((i) => [i.id, i])), bi = new Map(b.items.map((i) => [i.id, i]));
+    const ids = new Set([...ai.keys(), ...bi.keys(), ...Object.keys(a.tombs || {}), ...Object.keys(b.tombs || {})]);
+    const items = [], tombs = {};
+    for (const id of ids) {
+      const x = ai.get(id), y = bi.get(id);
+      const it = !x ? y : !y ? x : (y.updated > x.updated ? y : x);
+      const t = Math.max(Number((a.tombs || {})[id]) || 0, Number((b.tombs || {})[id]) || 0);
+      if (t && (!it || t >= it.updated)) { if (now - t < TOMB_TTL) tombs[id] = t; }
+      else if (it) items.push(it);
+    }
+    return { items, tombs };
+  }
+  function fingerprint(v) {
+    return JSON.stringify([v.items.map((i) => i.id + ':' + i.updated).sort(), Object.entries(v.tombs || {}).map((e) => e.join(':')).sort()]);
+  }
+
+  function setSync(status, msg) {
+    sync.status = status; sync.msg = msg || '';
+    const on = !!syncCode(), btn = $('#btn-sync');
+    btn.hidden = !on || !state.key;
+    btn.className = 'icon-btn st-' + status;
+    const m = readMeta();
+    btn.title = status === 'busy' ? 'جارٍ المزامنة...' : (status === 'err' || status === 'needpw') ? sync.msg
+      : m.lastSync ? 'آخر مزامنة: ' + new Date(m.lastSync).toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' }) + ' — اضغط للمزامنة الآن' : 'مزامنة الآن';
+    $('#sync-banner').hidden = status !== 'needpw' || !state.key;
+    $('#sync-banner-text').textContent = sync.msg;
+    if ($('#settings').open) renderSyncBox();
+  }
+
+  function scheduleSync() {
+    if (!syncCode() || !state.key) return;
+    clearTimeout(sync.timer); sync.timer = setTimeout(() => syncNow(), 2500);
+  }
+  function syncStart() {
+    syncStop();
+    if (!syncCode()) { setSync('off'); return; }
+    setSync('idle');
+    syncNow();
+    sync.poll = setInterval(() => { if (!document.hidden) syncNow(); }, SYNC_EVERY_MS);
+  }
+  function syncStop() {
+    clearTimeout(sync.timer); clearInterval(sync.poll); sync.timer = sync.poll = null;
+    sync.pendingRemote = null; sync.showCode = false;
+    $('#btn-sync').hidden = true; $('#sync-banner').hidden = true;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.key && Date.now() - sync.last > 15000) syncNow(); });
+  window.addEventListener('online', () => { if (state.key) syncNow(); });
+
+  async function syncNow(manual = false) {
+    const code = syncCode();
+    if (!code || !state.key) return;
+    if (sync.busy) { sync.again = true; return; }
+    const sess = state.session;
+    sync.busy = true; sync.last = Date.now(); clearTimeout(sync.timer); setSync('busy');
+    try {
+      const remote = await fbReq(code);
+      if (state.session !== sess) return;
+      const rblob = remote && remote.blob;
+      const local = { items: state.items, tombs: state.tombs };
+      let merged = local, push = false;
+      if (!rblob) push = true;
+      else if (readMeta().forcePush) {
+        // تغيّرت كلمة المرور على هذا الجهاز: ندمج ما على الخادم بالمفتاح القديم إن وُجد ثم نرفع بالمفتاح الجديد
+        if (sync.oldKey && rblob.salt === sync.oldSalt) merged = mergeVaults(local, await decryptWithKey(rblob, sync.oldKey));
+        push = true;
+      } else if (rblob.salt !== b64(state.salt) || Number(rblob.iter) !== state.iter) {
+        sync.pendingRemote = rblob;
+        setSync('needpw', 'كلمة المرور الرئيسية للخزنة المتزامنة تغيّرت من جهاز آخر.');
+        return;
+      } else {
+        const rv = await decryptWithKey(rblob, state.key);
+        merged = mergeVaults(local, rv);
+        push = fingerprint(merged) !== fingerprint(rv);
+      }
+      if (state.session !== sess) return;
+      if (fingerprint(merged) !== fingerprint(local)) {
+        state.items = merged.items; state.tombs = merged.tombs;
+        await saveLocal();
+        if (!$('#editor').open) render();
+      }
+      if (push) {
+        const blob = await encryptVault(state.key, state.salt, state.iter, state.items, state.tombs);
+        if (state.session !== sess) return;
+        await fbReq(code, 'PUT', { blob, upd: Date.now() });
+      }
+      const m = readMeta(); delete m.forcePush; m.lastSync = Date.now(); writeMeta(m);
+      sync.oldKey = null; sync.oldSalt = null;
+      setSync('ok');
+      if (manual) toast('تمت المزامنة');
+    } catch (e) {
+      const msg = navigator.onLine === false ? 'لا يوجد إنترنت — ستتم المزامنة عند عودته'
+        : e.message === 'format' ? 'البيانات على الخادم ليست خزنة صالحة'
+        : e.name === 'OperationError' ? 'تعذر فك تشفير النسخة على الخادم'
+        : 'تعذر الاتصال بالمزامنة (' + e.message + ')';
+      if (state.session === sess) setSync('err', msg);
+      if (manual) toast(msg, 4000);
+    } finally {
+      sync.busy = false;
+      if (sync.again) { sync.again = false; setTimeout(() => syncNow(), 500); }
+    }
+  }
+
+  // ربط هذا الجهاز بخزنة متزامنة لها كلمة مرور مختلفة (جهاز جديد، أو تغيير كلمة المرور من جهاز آخر)
+  async function adoptRemote() {
+    const rblob = sync.pendingRemote; if (!rblob) return false;
+    const pw = await askPassword({
+      title: 'كلمة مرور الخزنة المتزامنة',
+      message: 'أدخل كلمة المرور الرئيسية الحالية للخزنة المتزامنة (المستخدمة على جهازك الآخر). تُدمج حسابات هذا الجهاز معها، وبعدها يُفتح هذا الجهاز بنفس كلمة المرور.',
+      label: 'كلمة المرور الرئيسية', okText: 'ربط'
+    });
+    if (pw == null) return false;
+    toast('جارٍ فك التشفير...', 8000);
+    let r;
+    try { r = await decryptVault(rblob, pw); } catch (e) { toast('كلمة المرور غير صحيحة'); return false; }
+    if (!state.key) return false;
+    const merged = mergeVaults({ items: state.items, tombs: state.tombs }, r);
+    Object.assign(state, { key: r.key, salt: r.salt, iter: r.iter, items: merged.items, tombs: merged.tombs });
+    await saveLocal();
+    const m = readMeta(); delete m.forcePush; writeMeta(m);
+    sync.pendingRemote = null; render();
+    await syncNow(true);
+    return true;
+  }
+
+  async function syncConnect(code) {
+    code = String(code || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{16,64}$/.test(code)) { toast('الرمز غير صالح: 16 حرفًا على الأقل (حروف إنجليزية وأرقام و -)', 4000); return; }
+    let remote;
+    try { remote = await fbReq(code); } catch (e) { toast('تعذر الاتصال بالمزامنة (' + e.message + ')', 4000); return; }
+    if (remote && remote.blob && remote.blob.app !== 'khazna') { toast('هذا الرمز مستخدم لبيانات أخرى. ولّد رمزًا جديدًا.', 4000); return; }
+    const m = readMeta(); m.syncCode = code; delete m.forcePush; writeMeta(m);
+    if (remote && remote.blob && (remote.blob.salt !== b64(state.salt) || Number(remote.blob.iter) !== state.iter)) {
+      sync.pendingRemote = remote.blob;
+      const ok = await adoptRemote();
+      if (!ok) { const m2 = readMeta(); delete m2.syncCode; writeMeta(m2); sync.pendingRemote = null; setSync('off'); renderSyncBox(); return; }
+    } else {
+      await syncNow(true);
+    }
+    syncStart();
+    renderSyncBox();
+  }
+
+  function syncDisconnect() {
+    if (!confirm('إلغاء ربط هذا الجهاز بالمزامنة؟\n\nتبقى الخزنة كما هي على هذا الجهاز وعلى أجهزتك الأخرى، لكن التعديلات لن تنتقل بينها.')) return;
+    const m = readMeta(); delete m.syncCode; delete m.forcePush; writeMeta(m);
+    syncStop(); setSync('off'); renderSyncBox(); toast('أُلغي الربط على هذا الجهاز');
+  }
+
+  function renderSyncBox() {
+    const box = $('#sync-box'), code = syncCode();
+    box.replaceChildren();
+    const btn = (text, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+    if (!code) {
+      box.append(el('p', 'muted', 'اربط اللابتوب والجوال بنفس الخزنة، فيظهر أي تعديل على الجهاز الآخر خلال ثوانٍ. يُرفع ملف مشفر فقط، ولا يُفتح إلا بكلمة المرور الرئيسية.'));
+      const inp = el('input'); inp.type = 'text'; inp.id = 'sync-input'; inp.dir = 'ltr'; inp.placeholder = 'الصق رمز المزامنة أو ولّد رمزًا جديدًا';
+      inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'off');
+      box.append(inp);
+      const row = el('div', 'row');
+      row.append(btn('توليد رمز جديد', () => { inp.value = genCode(); }), btn('ربط', () => syncConnect(inp.value), 'primary'));
+      box.append(row);
+      box.append(el('p', 'note', 'الجهاز الأول: «توليد رمز جديد» ثم «ربط». الجهاز الثاني: الصق نفس الرمز ثم «ربط» وأدخل كلمة المرور الرئيسية للجهاز الأول.'));
+      box.lastChild.style.marginTop = '10px';
+      return;
+    }
+    const m = readMeta();
+    const status = el('p');
+    status.textContent = sync.status === 'busy' ? 'جارٍ المزامنة...'
+      : (sync.status === 'err' || sync.status === 'needpw') ? sync.msg
+      : m.lastSync ? 'متصل — آخر مزامنة: ' + fmtDate(m.lastSync) + ' ' + new Date(m.lastSync).toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' })
+      : 'متصل';
+    if (sync.status === 'err' || sync.status === 'needpw') status.className = 'sync-err';
+    box.append(status);
+    const codeP = el('p', 'muted', 'رمز المزامنة: ');
+    codeP.append(el('span', 'sync-code', sync.showCode ? code : maskCode(code)));
+    box.append(codeP);
+    const row = el('div', 'row');
+    if (sync.status === 'needpw') row.append(btn('إدخال كلمة المرور', () => adoptRemote(), 'primary'));
+    else row.append(btn('مزامنة الآن', () => syncNow(true), 'primary'));
+    row.append(btn(sync.showCode ? 'إخفاء الرمز' : 'إظهار الرمز', () => { sync.showCode = !sync.showCode; renderSyncBox(); }));
+    row.append(btn('نسخ الرمز', () => copyText(code, 'رمز المزامنة')));
+    box.append(row);
+    const row2 = el('div', 'row');
+    row2.append(btn('إلغاء الربط على هذا الجهاز', syncDisconnect, 'danger'));
+    box.append(row2);
+    box.append(el('p', 'note', 'الرمز يربط أجهزتك فقط، ولا يفتح الخزنة. لا تشاركه مع أحد.'));
+    box.lastChild.style.marginTop = '10px';
+  }
+
   // ===== تغيير كلمة المرور الرئيسية =====
   async function changeMaster() {
     const cur = await askPassword({ title: 'كلمة المرور الحالية', label: 'كلمة المرور الرئيسية الحالية' });
@@ -763,11 +1019,18 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     try { await decryptVault(readBlob(), cur); } catch (e) { toast('كلمة المرور الحالية غير صحيحة'); return; }
     const nw = await askPassword({ title: 'كلمة المرور الجديدة', message: '10 أحرف على الأقل. لا يمكن استرجاعها إذا نسيتها.', confirm: true, label: 'كلمة المرور الجديدة', okText: 'تغيير' });
     if (nw == null) return;
+    const synced = !!syncCode();
+    if (synced) await syncNow();   // آخر نسخة من الأجهزة الأخرى قبل تغيير المفتاح
     const old = { key: state.key, salt: state.salt, iter: state.iter };
     try {
-      state.salt = randBytes(16); state.iter = ITER; state.key = await deriveKey(nw, state.salt, ITER); await save();
+      state.salt = randBytes(16); state.iter = ITER; state.key = await deriveKey(nw, state.salt, ITER); await saveLocal();
     } catch (e) { Object.assign(state, old); toast('تعذر التغيير'); return; }
-    alert('تم تغيير كلمة المرور الرئيسية.\n\nخذ نسخة احتياطية جديدة الآن: النسخ القديمة ما زالت تُفتح بكلمة المرور القديمة.');
+    if (synced) {
+      sync.oldKey = old.key; sync.oldSalt = b64(old.salt);
+      const m = readMeta(); m.forcePush = true; writeMeta(m);
+      await syncNow();
+    }
+    alert('تم تغيير كلمة المرور الرئيسية.' + (synced ? '\n\nالأجهزة الأخرى المتزامنة ستطلب كلمة المرور الجديدة مرة واحدة.' : '') + '\n\nخذ نسخة احتياطية جديدة الآن: النسخ القديمة ما زالت تُفتح بكلمة المرور القديمة.');
   }
 
   // ===== ربط الأزرار =====
@@ -778,7 +1041,9 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     else if (a === 'restore') $('#file-backup').click();
     else if (a === 'import-bw') $('#file-bw').click();
     else if (a === 'change-pw') changeMaster();
+    else if (a === 'sync-pw') adoptRemote();
   });
+  $('#btn-sync').addEventListener('click', () => syncNow(true));
   $('#file-backup').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await restoreFromFile(f); });
   $('#file-bw').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';

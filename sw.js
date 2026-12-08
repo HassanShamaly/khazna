@@ -1,5 +1,5 @@
 // خزنتي — يحفظ ملفات التطبيق ليعمل بدون إنترنت. لا يحفظ ولا يرسل أي بيانات من الخزنة.
-const CACHE = 'khazna-app-v1';
+const CACHE = 'khazna-app-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
