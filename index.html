@@ -279,6 +279,10 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
       <div class="sync-box" id="sync-box"></div>
     </div>
     <div class="set-group">
+      <h3>اقتراح الحفظ من المتصفح</h3>
+      <div class="sync-box" id="inbox-box"></div>
+    </div>
+    <div class="set-group">
       <h3>النسخ الاحتياطي</h3>
       <button class="set-btn" type="button" data-action="export"><span data-icon="download"></span>
         <span>تنزيل نسخة احتياطية مشفرة<small id="last-backup"></small></span></button>
@@ -338,7 +342,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   const AAD = new TextEncoder().encode('khazna-v1');
   const enc = new TextEncoder(), dec = new TextDecoder();
 
-  const state = { key: null, salt: null, iter: ITER, items: [], tombs: {}, visible: [], editingId: null, lockTimer: null, session: 0 };
+  const state = { key: null, salt: null, iter: ITER, items: [], tombs: {}, cfg: {}, visible: [], editingId: null, lockTimer: null, session: 0 };
   const $ = (s) => document.querySelector(s);
 
   // ===== الأيقونات =====
@@ -393,9 +397,9 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base,
       { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   }
-  async function encryptVault(key, salt, iter, items, tombs) {
+  async function encryptVault(key, salt, iter, items, tombs, cfg) {
     const iv = randBytes(12);
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, enc.encode(JSON.stringify({ items, tombs: tombs || {} })));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, enc.encode(JSON.stringify({ items, tombs: tombs || {}, cfg: cfg || {} })));
     return { app: 'khazna', v: 1, kdf: 'PBKDF2-SHA256', iter, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
   }
   function blobIter(blob) {
@@ -413,14 +417,21 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     if (data.tombs && typeof data.tombs === 'object') {
       for (const [id, t] of Object.entries(data.tombs)) { const n = Number(t); if (id.length <= 64 && Number.isFinite(n) && n > 0) tombs[id] = n; }
     }
-    return { items, tombs };
+    return { items, tombs, cfg: cleanCfg(data.cfg) };
+  }
+  function cleanCfg(c) {
+    const out = {};
+    const ib = c && c.inbox;
+    if (ib && typeof ib === 'object' && /^[a-z0-9]{24,64}$/.test(ib.code) && ib.pub && ib.priv && Number(ib.t) > 0) out.inbox = { code: ib.code, pub: ib.pub, priv: ib.priv, t: Number(ib.t) };
+    else if (ib && ib.off && Number(ib.t) > 0) out.inbox = { off: true, t: Number(ib.t) };
+    return out;
   }
   async function decryptVault(blob, pw) {
     const iter = blobIter(blob);
     const salt = unb64(blob.salt);
     const key = await deriveKey(pw, salt, iter);
     const v = await decryptWithKey(blob, key);
-    return { key, salt, iter, items: v.items, tombs: v.tombs };
+    return { key, salt, iter, items: v.items, tombs: v.tombs, cfg: v.cfg };
   }
   function cleanItem(it) {
     return {
@@ -436,7 +447,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   function readMeta() { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch (e) { return {}; } }
   function writeMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (e) { } }
   async function saveLocal() {
-    const blob = await encryptVault(state.key, state.salt, state.iter, state.items, state.tombs);
+    const blob = await encryptVault(state.key, state.salt, state.iter, state.items, state.tombs, state.cfg);
     writeBlob(blob);
   }
   async function save() { await saveLocal(); scheduleSync(); }
@@ -470,7 +481,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     const btn = $('#setup-btn'); setBusy(btn, true, 'جارٍ الإنشاء...');
     try {
       state.salt = randBytes(16); state.iter = ITER;
-      state.key = await deriveKey(pw, state.salt, ITER); state.items = []; state.tombs = {};
+      state.key = await deriveKey(pw, state.salt, ITER); state.items = []; state.tombs = {}; state.cfg = {};
       await saveLocal(); requestPersist(); enterMain();
     } catch (err) { msg.textContent = 'تعذر إنشاء الخزنة: ' + err.message; }
     finally { setBusy(btn, false); }
@@ -493,13 +504,14 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     show('main'); $('#search').value = ''; render(); updateBanner(); bump();
     if (matchMedia('(pointer:fine)').matches) $('#search').focus();
     syncStart();
+    inboxStart();
   }
 
   function lock(reason) {
     if (!state.key) return;
     state.session++;
-    syncStop();
-    state.key = null; state.salt = null; state.items = []; state.tombs = {}; state.visible = []; state.editingId = null;
+    syncStop(); inboxStop();
+    state.key = null; state.salt = null; state.items = []; state.tombs = {}; state.cfg = {}; state.visible = []; state.editingId = null;
     clearTimeout(state.lockTimer);
     closeDialogs();
     $('#list').replaceChildren(); $('#search').value = '';
@@ -686,7 +698,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   $('#btn-settings').addEventListener('click', () => {
     const m = readMeta();
     $('#last-backup').textContent = m.lastBackup ? 'آخر نسخة: ' + fmtDate(m.lastBackup) : 'لم تُؤخذ أي نسخة بعد';
-    renderSyncBox();
+    renderSyncBox(); renderInboxBox();
     $('#settings').showModal();
   });
 
@@ -837,10 +849,14 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
       if (t && (!it || t >= it.updated)) { if (now - t < TOMB_TTL) tombs[id] = t; }
       else if (it) items.push(it);
     }
-    return { items, tombs };
+    const ca = a.cfg || {}, cb = b.cfg || {};
+    const cfg = {};
+    const ia = ca.inbox, ib = cb.inbox;
+    if (ia || ib) cfg.inbox = !ia ? ib : !ib ? ia : (Number(ib.t) > Number(ia.t) ? ib : ia);
+    return { items, tombs, cfg };
   }
   function fingerprint(v) {
-    return JSON.stringify([v.items.map((i) => i.id + ':' + i.updated).sort(), Object.entries(v.tombs || {}).map((e) => e.join(':')).sort()]);
+    return JSON.stringify([v.items.map((i) => i.id + ':' + i.updated).sort(), Object.entries(v.tombs || {}).map((e) => e.join(':')).sort(), ((v.cfg || {}).inbox || {}).t || 0]);
   }
 
   function setSync(status, msg) {
@@ -885,7 +901,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
       const remote = await fbReq(code);
       if (state.session !== sess) return;
       const rblob = remote && remote.blob;
-      const local = { items: state.items, tombs: state.tombs };
+      const local = { items: state.items, tombs: state.tombs, cfg: state.cfg };
       let merged = local, push = false;
       if (!rblob) push = true;
       else if (readMeta().forcePush) {
@@ -903,12 +919,12 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
       }
       if (state.session !== sess) return;
       if (fingerprint(merged) !== fingerprint(local)) {
-        state.items = merged.items; state.tombs = merged.tombs;
+        state.items = merged.items; state.tombs = merged.tombs; state.cfg = merged.cfg;
         await saveLocal();
         if (!$('#editor').open) render();
       }
       if (push) {
-        const blob = await encryptVault(state.key, state.salt, state.iter, state.items, state.tombs);
+        const blob = await encryptVault(state.key, state.salt, state.iter, state.items, state.tombs, state.cfg);
         if (state.session !== sess) return;
         await fbReq(code, 'PUT', { blob, upd: Date.now() });
       }
@@ -942,8 +958,8 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     let r;
     try { r = await decryptVault(rblob, pw); } catch (e) { toast('كلمة المرور غير صحيحة'); return false; }
     if (!state.key) return false;
-    const merged = mergeVaults({ items: state.items, tombs: state.tombs }, r);
-    Object.assign(state, { key: r.key, salt: r.salt, iter: r.iter, items: merged.items, tombs: merged.tombs });
+    const merged = mergeVaults({ items: state.items, tombs: state.tombs, cfg: state.cfg }, r);
+    Object.assign(state, { key: r.key, salt: r.salt, iter: r.iter, items: merged.items, tombs: merged.tombs, cfg: merged.cfg });
     await saveLocal();
     const m = readMeta(); delete m.forcePush; writeMeta(m);
     sync.pendingRemote = null; render();
@@ -1012,6 +1028,139 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     row2.append(btn('إلغاء الربط على هذا الجهاز', syncDisconnect, 'danger'));
     box.append(row2);
     box.append(el('p', 'note', 'الرمز يربط أجهزتك فقط، ولا يفتح الخزنة. لا تشاركه مع أحد.'));
+    box.lastChild.style.marginTop = '10px';
+  }
+
+
+  // ===== اقتراح الحفظ من المتصفح (إضافة Chrome) =====
+  // الإضافة لا تعرف كلمة المرور الرئيسية: تشفّر كل حساب توافق عليه بالمفتاح العام لهذه الخزنة (ECDH P-256 + AES-GCM)
+  // وترسله لصندوق وارد على قاعدة المزامنة. المفتاح الخاص محفوظ داخل الخزنة المشفرة فقط، فلا يفك الحساب إلا خزنتك بعد فتحها.
+  const INBOX_AAD = enc.encode('khazna-inbox-v1');
+  const INBOX_EVERY_MS = 60 * 1000;
+  const inbox = { poll: null, busy: false, show: false };
+  function b64u(buf) { return b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function unb64u(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return unb64(s); }
+  function inboxCfg() { const ib = state.cfg && state.cfg.inbox; return ib && ib.code ? ib : null; }
+  function pairCode(ib) { return 'KZX1.' + b64u(enc.encode(JSON.stringify({ c: ib.code, x: ib.pub.x, y: ib.pub.y }))); }
+  async function inboxReq(path, method = 'GET') {
+    const r = await fetch(FB_URL + '/' + FB_PATH + '/' + path + '.json', { method, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  async function inboxEnable() {
+    const old = inboxCfg();
+    if (old && !confirm('سيُنشأ رمز ربط جديد، والإضافة المربوطة بالرمز القديم ستتوقف حتى تلصق فيها الرمز الجديد. متابعة؟')) return;
+    const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey']);
+    const pub = await crypto.subtle.exportKey('jwk', kp.publicKey), priv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    const code = Array.from(randBytes(16), (x) => x.toString(16).padStart(2, '0')).join('');
+    const before = state.cfg;
+    state.cfg = { ...state.cfg, inbox: { code, pub: { kty: 'EC', crv: 'P-256', x: pub.x, y: pub.y }, priv: { kty: 'EC', crv: 'P-256', x: priv.x, y: priv.y, d: priv.d }, t: Date.now() } };
+    try { await save(); } catch (e) { state.cfg = before; toast('تعذر الحفظ'); return; }
+    inbox.show = true; renderInboxBox(); inboxStart();
+    toast('جاهز. انسخ رمز الربط والصقه في إضافة خزنتي على Chrome', 4000);
+  }
+  async function inboxDisable() {
+    if (!confirm('إيقاف اقتراح الحفظ من المتصفح؟ الإضافة المربوطة لن تستطيع إرسال حسابات جديدة لخزنتك.')) return;
+    const before = state.cfg;
+    state.cfg = { ...state.cfg, inbox: { off: true, t: Date.now() } };
+    try { await save(); } catch (e) { state.cfg = before; toast('تعذر الحفظ'); return; }
+    inboxStop(); renderInboxBox(); toast('أُوقف اقتراح الحفظ');
+  }
+  function inboxStart() {
+    inboxStop();
+    if (!inboxCfg()) return;
+    inboxCheck();
+    inbox.poll = setInterval(() => { if (!document.hidden) inboxCheck(); }, INBOX_EVERY_MS);
+  }
+  function inboxStop() { clearInterval(inbox.poll); inbox.poll = null; inbox.show = false; }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && state.key && inboxCfg()) inboxCheck(); });
+
+  async function openEnvelope(priv, env) {
+    if (!env || env.v !== 1 || !env.epk || typeof env.iv !== 'string' || typeof env.ct !== 'string' || env.ct.length > 20000) throw new Error('format');
+    const epk = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: String(env.epk.x), y: String(env.epk.y), ext: true }, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const k = await crypto.subtle.deriveKey({ name: 'ECDH', public: epk }, priv, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(env.iv), additionalData: INBOX_AAD }, k, unb64u(env.ct));
+    const d = JSON.parse(dec.decode(pt));
+    const url = withProto(str(d.u, 2000));
+    if (!/^https?:\/\//i.test(url)) throw new Error('format');
+    return { url, username: str(d.n, 500), password: str(d.p, 2000), t: Number(d.t) || Date.now() };
+  }
+  // يضيف الحساب، أو يحدّث كلمة المرور إن كان نفس الموقع ونفس اسم المستخدم موجودًا
+  function upsertFromBrowser(entryId, c) {
+    const h = host(c.url), u = c.username.toLowerCase();
+    const same = state.items.find((it) => it.url && host(it.url) === h && it.username.toLowerCase() === u);
+    if (same) {
+      if (same.password === c.password) return 'same';
+      same.password = c.password; same.updated = Math.max(Date.now(), same.updated + 1); return 'updated';
+    }
+    const id = 'bx' + String(entryId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+    if (state.items.some((it) => it.id === id) || state.tombs[id]) return 'same';
+    let origin = c.url; try { origin = new URL(c.url).origin; } catch (e) { }
+    state.items.push({ id, name: h, username: c.username, password: c.password, url: origin, folder: '', notes: 'أُضيف من المتصفح', created: c.t, updated: Date.now() });
+    return 'added';
+  }
+  async function inboxCheck() {
+    const ib = inboxCfg();
+    if (!ib || !state.key || inbox.busy) return;
+    inbox.busy = true;
+    const sess = state.session;
+    try {
+      const data = await inboxReq(ib.code + '/in');
+      if (!data || typeof data !== 'object' || state.session !== sess) return;
+      const entries = Object.entries(data).slice(0, 200);
+      if (!entries.length) return;
+      const priv = await crypto.subtle.importKey('jwk', { ...ib.priv, ext: true }, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+      const before = state.items.map((x) => ({ ...x }));
+      let added = 0, updated = 0;
+      const done = [];
+      for (const [name, env] of entries) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) continue;
+        let c = null;
+        try { c = await openEnvelope(priv, env); } catch (e) { }
+        if (c && (c.password || c.username)) {
+          const r = upsertFromBrowser(name, c);
+          if (r === 'added') added++; else if (r === 'updated') updated++;
+        }
+        done.push(name);
+      }
+      if (state.session !== sess) return;
+      if (added || updated) {
+        try { await save(); } catch (e) { state.items = before; return; }
+        if (!$('#editor').open) render();
+        updateBanner();
+        const parts = [];
+        if (added) parts.push('أُضيف ' + added + ' حساب');
+        if (updated) parts.push('حُدّثت كلمة مرور ' + updated + ' حساب');
+        toast(parts.join('، ') + ' من المتصفح', 4000);
+      }
+      for (const name of done) { try { await inboxReq(ib.code + '/in/' + name, 'DELETE'); } catch (e) { } }
+    } catch (e) {
+      // لا شيء: نعيد المحاولة في الدورة القادمة
+    } finally { inbox.busy = false; }
+  }
+  function renderInboxBox() {
+    const box = $('#inbox-box'), ib = inboxCfg();
+    if (!box) return;
+    box.replaceChildren();
+    const btn = (text, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+    if (!ib) {
+      box.append(el('p', 'muted', 'عند تسجيل الدخول في أي موقع على Chrome، تسألك إضافة «خزنتي» هل تحفظ كلمة المرور. بموافقتك يصل الحساب مشفرًا ويُضاف هنا عند فتح الخزنة، على كل أجهزتك المتزامنة.'));
+      const row = el('div', 'row'); row.append(btn('تفعيل وإنشاء رمز ربط الإضافة', inboxEnable, 'primary')); box.append(row);
+      return;
+    }
+    box.append(el('p', null, 'مفعّل. الحسابات التي توافق على حفظها في Chrome تظهر هنا تلقائيًا.'));
+    const codeP = el('p', 'muted', 'رمز ربط الإضافة: ');
+    const pc = pairCode(ib);
+    codeP.append(el('span', 'sync-code', inbox.show ? pc : pc.slice(0, 9) + '•••••••' + pc.slice(-5)));
+    box.append(codeP);
+    const row = el('div', 'row');
+    row.append(btn('نسخ رمز الربط', () => copyText(pc, 'رمز ربط الإضافة'), 'primary'));
+    row.append(btn(inbox.show ? 'إخفاء' : 'إظهار', () => { inbox.show = !inbox.show; renderInboxBox(); }));
+    box.append(row);
+    const row2 = el('div', 'row');
+    row2.append(btn('رمز جديد', inboxEnable), btn('إيقاف', inboxDisable, 'danger'));
+    box.append(row2);
+    box.append(el('p', 'note', 'الرمز يسمح للإضافة بإرسال حسابات جديدة فقط، ولا يقرأ الخزنة. لا تشاركه مع أحد.'));
     box.lastChild.style.marginTop = '10px';
   }
 
