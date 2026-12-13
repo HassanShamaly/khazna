@@ -1037,7 +1037,14 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
   // وترسله لصندوق وارد على قاعدة المزامنة. المفتاح الخاص محفوظ داخل الخزنة المشفرة فقط، فلا يفك الحساب إلا خزنتك بعد فتحها.
   const INBOX_AAD = enc.encode('khazna-inbox-v1');
   const INBOX_EVERY_MS = 60 * 1000;
-  const inbox = { poll: null, busy: false, show: false };
+  const inbox = { poll: null, busy: false, show: false, ext: false };
+  // إضافة Chrome المثبتة في هذا المتصفح تعلن عن نفسها، فنربطها بضغطة واحدة
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || e.origin !== location.origin || !e.data) return;
+    if (e.data.type === 'kz-ext-present') { inbox.ext = true; if ($('#settings').open) renderInboxBox(); }
+    else if (e.data.type === 'kz-paired') toast(e.data.ok ? 'تم ربط إضافة Chrome بخزنتك' : 'تعذر ربط الإضافة', 3500);
+  });
+  function linkExtension() { const ib = inboxCfg(); if (ib) window.postMessage({ type: 'kz-pair-ext', code: pairCode(ib) }, location.origin); }
   function b64u(buf) { return b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function unb64u(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return unb64(s); }
   function inboxCfg() { const ib = state.cfg && state.cfg.inbox; return ib && ib.code ? ib : null; }
@@ -1057,6 +1064,7 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     state.cfg = { ...state.cfg, inbox: { code, pub: { kty: 'EC', crv: 'P-256', x: pub.x, y: pub.y }, priv: { kty: 'EC', crv: 'P-256', x: priv.x, y: priv.y, d: priv.d }, t: Date.now() } };
     try { await save(); } catch (e) { state.cfg = before; toast('تعذر الحفظ'); return; }
     inbox.show = true; renderInboxBox(); inboxStart();
+    if (inbox.ext) { linkExtension(); return; }
     toast('جاهز. انسخ رمز الربط والصقه في إضافة خزنتي على Chrome', 4000);
   }
   async function inboxDisable() {
@@ -1153,8 +1161,9 @@ dialog::backdrop{background:rgba(10,14,18,.55)}
     const pc = pairCode(ib);
     codeP.append(el('span', 'sync-code', inbox.show ? pc : pc.slice(0, 9) + '•••••••' + pc.slice(-5)));
     box.append(codeP);
+    if (inbox.ext) { const r0 = el('div', 'row'); r0.append(btn('ربط إضافة Chrome في هذا المتصفح', linkExtension, 'primary')); box.append(r0); }
     const row = el('div', 'row');
-    row.append(btn('نسخ رمز الربط', () => copyText(pc, 'رمز ربط الإضافة'), 'primary'));
+    row.append(btn('نسخ رمز الربط', () => copyText(pc, 'رمز ربط الإضافة'), inbox.ext ? '' : 'primary'));
     row.append(btn(inbox.show ? 'إخفاء' : 'إظهار', () => { inbox.show = !inbox.show; renderInboxBox(); }));
     box.append(row);
     const row2 = el('div', 'row');
